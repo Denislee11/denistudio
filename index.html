@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DENISTUDIO</title>
+<style>
+  :root{
+    --bg:#0d0e10; --panel:#16171a; --panel2:#1d1f23; --line:#2a2c31; --text:#ececee;
+    --muted:#8b8d94; --accent:#d8ff3c; --accent-ink:#141414; --danger:#ff5d5d; --ok:#5dff9b;
+    --r:14px; --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font:14px/1.5 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI","PingFang TC","Noto Sans TC",sans-serif}
+  button,input,select,textarea{font:inherit;color:inherit}
+  .app{display:grid;grid-template-columns:380px 1fr;min-height:100vh}
+  @media (max-width:900px){.app{grid-template-columns:1fr}}
+
+  /* ---------- left panel ---------- */
+  .side{border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:12px;
+    height:100vh;overflow:auto;position:sticky;top:0}
+  @media (max-width:900px){.side{height:auto;position:static;border-right:0}}
+  .brand{display:flex;align-items:center;justify-content:space-between}
+  .brand h1{margin:0;line-height:0}
+  .brand .logo img{height:30px;width:auto;display:block}
+  .icon-btn{background:var(--panel2);border:1px solid var(--line);border-radius:10px;height:32px;padding:0 10px;cursor:pointer}
+  .icon-btn:hover{border-color:#444}
+
+  .tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border-radius:12px;padding:4px;gap:4px}
+  .tabs button{background:none;border:0;border-radius:9px;padding:9px;cursor:pointer;color:var(--muted);font-weight:600}
+  .tabs button.on{background:var(--panel2);color:var(--text);box-shadow:0 0 0 1px var(--line) inset}
+
+  .card{background:var(--panel);border-radius:var(--r);padding:14px}
+  .card-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .card-h h3{margin:0;font-size:14px}
+  .link{background:none;border:0;color:var(--muted);cursor:pointer;padding:0}
+  .link:hover{color:var(--text)}
+  .hint{color:var(--muted);font-size:12px;margin:8px 0 0}
+
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .tile{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--panel2);
+    border:1px solid var(--line);cursor:pointer}
+  .tile img{width:100%;height:100%;object-fit:cover;display:block}
+  .tile .num{position:absolute;left:5px;top:5px;background:rgba(0,0,0,.7);font:600 11px var(--mono);
+    padding:1px 6px;border-radius:6px}
+  .tile .x{position:absolute;right:4px;top:4px;width:20px;height:20px;border-radius:50%;border:0;
+    background:rgba(0,0,0,.7);cursor:pointer;font-size:12px;line-height:20px;padding:0;display:none}
+  .tile:hover .x{display:block}
+  .tile.add{display:grid;place-items:center;font-size:26px;color:var(--muted)}
+  .tile.add:hover{color:var(--text);border-color:#444}
+  .tile.drag{border-color:var(--accent)}
+  .tile[draggable=true]{cursor:grab}
+
+  .frames{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .frame{aspect-ratio:3/4;border-radius:10px;border:1px dashed #3a3c42;background:var(--panel2);
+    position:relative;overflow:hidden;display:grid;place-items:center;cursor:pointer;color:var(--muted);text-align:center;font-size:12px}
+  .frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+  .frame .x{position:absolute;right:6px;top:6px;z-index:2;width:22px;height:22px;border-radius:50%;border:0;
+    background:rgba(0,0,0,.7);cursor:pointer;padding:0}
+  .frame.drag{border-color:var(--accent)}
+  .frame .lbl{position:absolute;left:6px;bottom:6px;z-index:2;background:rgba(0,0,0,.7);font-size:11px;padding:1px 7px;border-radius:6px;color:var(--text)}
+
+  textarea{width:100%;min-height:160px;resize:vertical;background:transparent;border:0;outline:none;line-height:1.55}
+  .count{font:11px var(--mono);color:var(--muted);text-align:right}
+
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .opt{display:flex;flex-direction:column;gap:4px}
+  .opt label{font-size:11px;color:var(--muted)}
+  .opt select,.opt input[type=number]{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px;width:100%}
+  .opt select:disabled{opacity:.45}
+  .row{display:flex;align-items:center;gap:8px}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .dur-val{font:600 13px var(--mono);min-width:34px;text-align:right}
+  .switch{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--muted);font-size:13px}
+  .switch input{accent-color:var(--accent);width:16px;height:16px}
+
+  .gen{margin-top:auto;position:sticky;bottom:0;background:linear-gradient(transparent,var(--bg) 30%);padding-top:12px}
+  .gen button{width:100%;border:0;border-radius:14px;padding:16px;background:var(--accent);color:var(--accent-ink);
+    font-weight:700;font-size:16px;cursor:pointer;display:flex;justify-content:center;align-items:center;gap:10px}
+  .gen button:disabled{opacity:.45;cursor:not-allowed}
+  .gen .price{font:600 14px var(--mono);opacity:.85}
+  .breakdown{font:11px var(--mono);color:var(--muted);margin-top:6px;text-align:center}
+  .warn{color:#ffb35d;font-size:12px}
+
+  /* ---------- right: history ---------- */
+  .main{padding:20px 24px;overflow:auto}
+  .main-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+  .main-h h2{font-size:15px;margin:0}
+  .feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+  .job{background:var(--panel);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
+  .job .media{background:#000;aspect-ratio:9/16;max-height:440px;display:grid;place-items:center;position:relative}
+  .job .media.wide{aspect-ratio:16/9}
+  .job video{width:100%;height:100%;object-fit:contain;background:#000}
+  .job .state{color:var(--muted);font-size:13px;text-align:center;padding:20px}
+  .spin{width:26px;height:26px;border:2px solid #333;border-top-color:var(--accent);border-radius:50%;
+    animation:sp 1s linear infinite;margin:0 auto 10px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .job .body{padding:12px;display:flex;flex-direction:column;gap:8px}
+  .tags{display:flex;flex-wrap:wrap;gap:5px}
+  .tag{font:11px var(--mono);background:var(--panel2);border:1px solid var(--line);padding:1px 7px;border-radius:6px;color:var(--muted)}
+  .tag.ok{color:var(--ok)} .tag.err{color:var(--danger)} .tag.run{color:var(--accent)}
+  .ptext{font-size:12px;color:#c5c6cb;max-height:58px;overflow:hidden;position:relative;cursor:pointer}
+  .ptext.open{max-height:none}
+  .actions{display:flex;gap:6px;flex-wrap:wrap}
+  .actions button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:12px}
+  .actions button:hover{border-color:#555}
+  .actions .primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+  .err-msg{color:var(--danger);font-size:12px}
+  .empty{color:var(--muted);border:1px dashed var(--line);border-radius:var(--r);padding:40px;text-align:center}
+  .total{font:12px var(--mono);color:var(--muted)}
+
+  /* ---------- modal & toast ---------- */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;place-items:center;z-index:50}
+  .modal.on{display:grid}
+  .dialog{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;width:min(440px,92vw);display:flex;flex-direction:column;gap:12px}
+  .dialog h3{margin:0}
+  .dialog input{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px;width:100%}
+  .dialog .row{justify-content:flex-end}
+  .dialog .btn{border:0;border-radius:10px;padding:9px 16px;cursor:pointer;font-weight:600}
+  .dialog .btn.p{background:var(--accent);color:var(--accent-ink)}
+  .dialog .btn.s{background:var(--panel2);border:1px solid var(--line)}
+  /* confirm sheet */
+  .dialog.confirm{width:min(560px,94vw);gap:14px;padding:22px}
+  .c-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .c-model{font:600 12px var(--mono);background:var(--accent);color:var(--accent-ink);padding:3px 9px;border-radius:7px}
+  .c-specs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .spec{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 12px}
+  .spec .k{font-size:11px;color:var(--muted)}
+  .spec .v{font:600 17px var(--mono);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .spec .n{font-size:11px;color:#ffb35d;margin-top:2px}
+  .c-imgs{display:flex;gap:6px;flex-wrap:wrap}
+  .c-imgs:empty{display:none}
+  .c-img{position:relative;width:52px;height:52px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+  .c-img img{width:100%;height:100%;object-fit:cover}
+  .c-img span{position:absolute;left:3px;top:3px;background:rgba(0,0,0,.75);font:600 10px var(--mono);padding:0 4px;border-radius:4px}
+  .c-img.paid{border-color:#ffb35d}
+  .c-prompt{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;
+    font-size:13px;color:#d5d6da;max-height:140px;overflow:auto;white-space:pre-wrap}
+  .c-warn{display:flex;flex-direction:column;gap:4px}
+  .c-warn:empty{display:none}
+  .c-warn div{color:#ffb35d;font-size:12px}
+  .c-cost{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-top:1px solid var(--line);padding-top:14px;flex-wrap:wrap}
+  .c-cost-big{font:700 22px var(--mono)}
+  .c-cost-sub{font:11px var(--mono);color:var(--muted)}
+  kbd{font:10px var(--mono);opacity:.6;margin-left:4px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#24262b;border:1px solid var(--line);
+    padding:10px 16px;border-radius:10px;z-index:60;display:none;max-width:90vw}
+  .toast.on{display:block}
+  .toast.err{border-color:var(--danger)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <h1 class="logo"><img src="data:image/png;base64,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" alt="DENISTUDIO"></h1>
+      <button class="icon-btn" id="btnSettings" title="設定">⚙ 設定</button>
+    </div>
+
+    <div class="tabs">
+      <button data-mode="refs" class="on">References</button>
+      <button data-mode="frames">Frames</button>
+    </div>
+
+    <!-- References -->
+    <section class="card" id="paneRefs">
+      <div class="card-h"><h3>References</h3><button class="link" id="resetRefs">Reset</button></div>
+      <div class="grid" id="refGrid"></div>
+      <p class="hint">最多 9 張，前 5 張免費。點縮圖把「reference image N」插入 prompt；拖曳可調整順序。</p>
+    </section>
+
+    <!-- Frames -->
+    <section class="card" id="paneFrames" hidden>
+      <div class="card-h"><h3>Frames</h3><button class="link" id="resetFrames">Reset</button></div>
+      <div class="frames">
+        <div class="frame" data-slot="first"><span>＋<br>首幀</span></div>
+        <div class="frame" data-slot="last"><span>＋<br>尾幀（選填）</span></div>
+      </div>
+      <p class="hint">首尾幀模式下，畫面比例會跟著圖片，不能另外指定。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><h3>Prompt</h3><span class="count" id="count">0 / 7000</span></div>
+      <textarea id="prompt" placeholder="描述畫面、動作、鏡頭…"></textarea>
+    </section>
+
+    <section class="card">
+      <div class="opts">
+        <div class="opt"><label>模型</label>
+          <select id="model"></select></div>
+        <div class="opt"><label>解析度</label><select id="res"></select></div>
+        <div class="opt"><label>比例</label>
+          <select id="ratio">
+            <option value="adaptive">自動（跟參考圖）</option>
+            <option value="9:16">9:16</option><option value="16:9">16:9</option>
+            <option value="1:1">1:1</option><option value="3:4">3:4</option>
+            <option value="4:3">4:3</option><option value="21:9">21:9</option>
+          </select></div>
+        <div class="opt"><label>長度</label>
+          <div class="row"><input type="range" id="dur" min="4" max="15" step="1" value="10"><span class="dur-val" id="durVal">10s</span></div></div>
+      </div>
+      <div class="row" style="margin-top:10px;justify-content:space-between">
+        <label class="switch"><input type="checkbox" id="audio"> 生成音訊</label>
+        <span class="warn" id="ratioWarn"></span>
+      </div>
+    </section>
+
+    <div class="gen">
+      <button id="btnGen"><span>Generate</span><span class="price" id="price">—</span></button>
+      <div class="breakdown" id="breakdown"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="main-h">
+      <h2>生成紀錄</h2>
+      <span class="total" id="total"></span>
+    </div>
+    <div class="feed" id="feed"></div>
+  </main>
+</div>
+
+<input type="file" id="filePicker" accept="image/*" multiple hidden>
+
+<div class="modal" id="settings">
+  <div class="dialog">
+    <h3>設定</h3>
+    <label class="hint" style="margin:0">Worker 網址</label>
+    <input id="sWorker" placeholder="https://denistudio.你的帳號.workers.dev">
+    <label class="hint" style="margin:0">通行碼（跟 Worker 的 ACCESS_CODE 一樣）</label>
+    <input id="sCode" type="password">
+    <label class="hint" style="margin:0">匯率（1 USD = ? TWD）</label>
+    <input id="sRate" type="number" step="0.1">
+    <div class="row">
+      <button class="btn s" id="sTest">測試連線</button>
+      <button class="btn s" id="sCancel">取消</button>
+      <button class="btn p" id="sSave">儲存</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="confirm">
+  <div class="dialog confirm">
+    <div class="c-head">
+      <h3>確認這次的設定</h3>
+      <span class="c-model" id="cModel"></span>
+    </div>
+    <div class="c-specs" id="cSpecs"></div>
+    <div class="c-imgs" id="cImgs"></div>
+    <div class="c-prompt" id="cPrompt"></div>
+    <div class="c-warn" id="cWarn"></div>
+    <div class="c-cost">
+      <div><div class="c-cost-big" id="cCost"></div><div class="c-cost-sub" id="cCostSub"></div></div>
+      <div class="row">
+        <button class="btn s" id="cBack">返回修改 <kbd>Esc</kbd></button>
+        <button class="btn p" id="cGo">確認生成 <kbd>Enter</kbd></button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* =====================================================================
+   模型註冊表 —— 之後加新模型，在 MODELS 加一筆；新模型商再在 PROVIDERS 加一個轉接器
+   （Worker 的 PROVIDERS 也要加同名的一段）
+   res: 解析度 → 每秒價格 (USD)；img: 超過免費張數後每張圖價格
+   ===================================================================== */
+const MODELS = {
+  "minimax/MiniMax-H3": {
+    provider:"minimax", id:"MiniMax-H3", label:"H3",
+    res:{ "768P":0.08, "2K":0.13 }, img:0.04, freeImages:5,
+    maxRefs:9, frames:true, dur:[4,15], adaptive:true, audio:true,
+  },
+  "minimax/MiniMax-H3-Highspeed": {
+    provider:"minimax", id:"MiniMax-H3-Highspeed", label:"H3 Highspeed",
+    res:{ "480P":0.04, "768P":0.06 }, img:0.03, freeImages:5,
+    maxRefs:9, frames:true, dur:[4,15], adaptive:true, audio:true,
+  },
+  "minimax/MiniMax-H3-Lite": {
+    provider:"minimax", id:"MiniMax-H3-Lite", label:"H3 Lite",
+    res:{ "480P":0.025, "768P":0.04 }, img:0.02, freeImages:5,
+    maxRefs:9, frames:true, dur:[4,15], adaptive:false, audio:true,
+  },
+};
+
+const PROVIDERS = {
+  minimax: {
+    label: "MiniMax",
+    // 把介面上的設定轉成這家 API 要的格式
+    buildBody(m, s){
+      const content = [{ type:"text", text:s.prompt }];
+      s.refs.forEach(r => content.push({ type:"image_url", image_url:{ url:r }, role:"reference_image" }));
+      if (s.first) content.push({ type:"image_url", image_url:{ url:s.first }, role:"first_frame" });
+      if (s.last)  content.push({ type:"image_url", image_url:{ url:s.last },  role:"last_frame" });
+      const body = { model:m.id, content, resolution:s.res, duration:s.dur, generate_audio:s.audio, response_format:"task" };
+      if (s.ratio !== "adaptive") body.ratio = s.ratio;
+      return body;
+    },
+    parseCreate(d){ return d.task_id || d.task?.id || d.id || null; },
+    // 統一成 { status: queued|running|succeeded|failed|cancelled, url, error, ratio }
+    parseTask(d){
+      const t = d.task || d;
+      return {
+        status: t.status,
+        url: t.content?.url || null,
+        error: t.error ? `${t.error.message || "失敗"}${t.error.code ? ` (${t.error.code})` : ""}` : null,
+        ratio: t.ratio || null,
+      };
+    },
+  },
+};
+
+const POLL_MS = 10000;
+const LS = { settings:"denistudio.settings", jobs:"denistudio.jobs", draft:"denistudio.draft" };
+const curModel = () => MODELS[$("#model").value];
+
+const $ = (s, el=document) => el.querySelector(s);
+const state = {
+  mode: "refs",
+  refs: [],                 // [{id, dataUrl}]
+  frames: { first:null, last:null },
+  settings: load(LS.settings, { worker:"", code:"", rate:31 }),
+  jobs: load(LS.jobs, []),
+  pickerTarget: null,
+};
+
+function load(k, d){ try{ const v = JSON.parse(localStorage.getItem(k)); return v ?? d; }catch{ return d; } }
+function save(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){ console.warn(e); } }
+function toast(msg, err=false){
+  const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (err?" err":"");
+  clearTimeout(t._h); t._h = setTimeout(()=>t.className="toast", 3500);
+}
+const uid = () => Math.random().toString(36).slice(2,10);
+const fmtUSD = v => "US$" + v.toFixed(2);
+const fmtTWD = v => "NT$" + Math.round(v * (Number(state.settings.rate)||31));
+
+/* ===================== 圖片處理：縮到長邊 ≤ 2560，轉 JPEG ===================== */
+function fileToDataUrl(file){
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width:w, height:h } = img;
+      const maxSide = 2560, minSide = 256;
+      const scaleDown = Math.min(1, maxSide / Math.max(w, h));
+      w = Math.round(w * scaleDown); h = Math.round(h * scaleDown);
+      if (Math.min(w, h) < minSide){ const s = minSide / Math.min(w, h); w = Math.round(w*s); h = Math.round(h*s); }
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0,0,w,h); ctx.drawImage(img,0,0,w,h);
+      resolve({ dataUrl: c.toDataURL("image/jpeg", 0.9), w, h });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("無法讀取圖片：" + file.name)); };
+    img.src = url;
+  });
+}
+
+/* ===================== References ===================== */
+function renderRefs(){
+  const g = $("#refGrid"); g.innerHTML = "";
+  if (state.refs.length < curModel().maxRefs){
+    const add = document.createElement("div");
+    add.className = "tile add"; add.textContent = "+";
+    add.onclick = () => openPicker("refs");
+    addDrop(add, files => addRefs(files));
+    g.appendChild(add);
+  }
+  state.refs.forEach((r, i) => {
+    const t = document.createElement("div");
+    t.className = "tile"; t.draggable = true; t.title = `點擊插入 reference image ${i+1}`;
+    t.innerHTML = `<img src="${r.dataUrl}" alt=""><span class="num">${i+1}</span><button class="x" title="移除">✕</button>`;
+    t.onclick = e => { if (e.target.closest(".x")) return; insertToken(`reference image ${i+1}`); };
+    $(".x", t).onclick = () => { state.refs.splice(i,1); renderRefs(); updatePrice(); };
+    t.ondragstart = e => { e.dataTransfer.setData("text/ref-index", String(i)); };
+    t.ondragover = e => { if ([...e.dataTransfer.types].includes("text/ref-index")){ e.preventDefault(); t.classList.add("drag"); } };
+    t.ondragleave = () => t.classList.remove("drag");
+    t.ondrop = e => {
+      t.classList.remove("drag");
+      const from = e.dataTransfer.getData("text/ref-index");
+      if (from === "") return;
+      e.preventDefault();
+      const [m] = state.refs.splice(Number(from),1); state.refs.splice(i,0,m); renderRefs();
+    };
+    g.appendChild(t);
+  });
+}
+async function addRefs(files){
+  const MAX = curModel().maxRefs, room = MAX - state.refs.length;
+  const list = [...files].filter(f => f.type.startsWith("image/")).slice(0, room);
+  if (files.length > room) toast(`最多 ${MAX} 張，多的已略過`);
+  for (const f of list){
+    try{ const { dataUrl } = await fileToDataUrl(f); state.refs.push({ id:uid(), dataUrl }); }
+    catch(e){ toast(e.message, true); }
+  }
+  renderRefs(); updatePrice();
+}
+function insertToken(text){
+  const ta = $("#prompt");
+  const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? s;
+  const before = ta.value.slice(0,s), after = ta.value.slice(e);
+  const pad = before && !/\s$/.test(before) ? " " : "";
+  ta.value = before + pad + text + " " + after;
+  const pos = (before + pad + text + " ").length;
+  ta.focus(); ta.setSelectionRange(pos, pos); onPromptInput();
+}
+
+/* ===================== Frames ===================== */
+function renderFrames(){
+  document.querySelectorAll(".frame").forEach(el => {
+    const slot = el.dataset.slot, f = state.frames[slot];
+    const name = slot === "first" ? "首幀" : "尾幀";
+    if (f){
+      el.innerHTML = `<img src="${f.dataUrl}" alt=""><span class="lbl">${name} · ${f.w}×${f.h}</span><button class="x" title="移除">✕</button>`;
+      $(".x", el).onclick = e => { e.stopPropagation(); state.frames[slot] = null; renderFrames(); updatePrice(); };
+    } else {
+      el.innerHTML = `<span>＋<br>${slot === "first" ? "首幀" : "尾幀（選填）"}</span>`;
+    }
+  });
+}
+async function setFrame(slot, file){
+  try{
+    const r = await fileToDataUrl(file);
+    const ar = r.w / r.h;
+    if (ar < 0.4 || ar > 2.5) { toast("首尾幀的長寬比需在 0.4 到 2.5 之間", true); return; }
+    state.frames[slot] = r; renderFrames(); updatePrice();
+  }catch(e){ toast(e.message, true); }
+}
+document.querySelectorAll(".frame").forEach(el => {
+  el.onclick = () => openPicker(el.dataset.slot);
+  addDrop(el, files => files[0] && setFrame(el.dataset.slot, files[0]));
+});
+
+/* ===================== 檔案選擇 / 拖放 / 貼上 ===================== */
+function openPicker(target){
+  state.pickerTarget = target;
+  const p = $("#filePicker"); p.multiple = target === "refs"; p.value = ""; p.click();
+}
+$("#filePicker").onchange = e => {
+  const files = e.target.files; if (!files.length) return;
+  if (state.pickerTarget === "refs") addRefs(files); else setFrame(state.pickerTarget, files[0]);
+};
+function addDrop(el, cb){
+  el.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")){ e.preventDefault(); el.classList.add("drag"); } });
+  el.addEventListener("dragleave", () => el.classList.remove("drag"));
+  el.addEventListener("drop", e => {
+    el.classList.remove("drag");
+    if (!e.dataTransfer.files.length) return;
+    e.preventDefault(); cb(e.dataTransfer.files);
+  });
+}
+document.addEventListener("paste", e => {
+  const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith("image/"));
+  if (!files.length) return;
+  e.preventDefault();
+  if (state.mode === "refs") addRefs(files);
+  else setFrame(state.frames.first ? "last" : "first", files[0]);
+});
+
+/* ===================== 模式切換 ===================== */
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+function setMode(m){
+  state.mode = m;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  $("#paneRefs").hidden = m !== "refs"; $("#paneFrames").hidden = m !== "frames";
+  updatePrice();
+}
+$("#resetRefs").onclick = () => { state.refs = []; renderRefs(); updatePrice(); };
+$("#resetFrames").onclick = () => { state.frames = { first:null, last:null }; renderFrames(); updatePrice(); };
+
+/* ===================== 參數 ===================== */
+function buildModelSelect(){
+  const groups = {};
+  Object.entries(MODELS).forEach(([k,m]) => (groups[m.provider] ||= []).push([k,m]));
+  $("#model").innerHTML = Object.entries(groups).map(([p, list]) =>
+    `<optgroup label="${PROVIDERS[p]?.label || p}">` +
+    list.map(([k,m]) => `<option value="${k}">${m.label}</option>`).join("") + `</optgroup>`).join("");
+}
+function syncModelLimits(){
+  const m = curModel(), d = $("#dur");
+  d.min = m.dur[0]; d.max = m.dur[1];
+  if (+d.value < m.dur[0]) d.value = m.dur[0];
+  if (+d.value > m.dur[1]) d.value = m.dur[1];
+  $("#durVal").textContent = d.value + "s";
+  $("#audio").disabled = !m.audio;
+  document.querySelector('.tabs [data-mode=frames]').disabled = !m.frames;
+  if (!m.frames && state.mode === "frames") setMode("refs");
+  if (state.refs.length > m.maxRefs){ state.refs = state.refs.slice(0, m.maxRefs); toast(`這個模型最多 ${m.maxRefs} 張參考圖，多的已移除`); }
+  renderRefs();
+}
+function syncResOptions(keep){
+  const sel = $("#res");
+  const list = Object.keys(curModel().res);
+  const cur = keep || sel.value;
+  sel.innerHTML = list.map(r => `<option>${r}</option>`).join("");
+  sel.value = list.includes(cur) ? cur : list[list.length-1];
+}
+$("#model").onchange = () => { syncResOptions(); syncModelLimits(); updatePrice(); saveDraft(); };
+["res","ratio","audio"].forEach(id => $("#"+id).onchange = () => { updatePrice(); saveDraft(); });
+$("#dur").oninput = () => { $("#durVal").textContent = $("#dur").value + "s"; updatePrice(); saveDraft(); };
+function onPromptInput(){
+  const n = $("#prompt").value.length;
+  $("#count").textContent = `${n} / 7000`;
+  $("#count").style.color = n > 7000 ? "var(--danger)" : "";
+  updatePrice(); saveDraft();
+}
+$("#prompt").oninput = onPromptInput;
+
+function imageCount(){
+  return state.mode === "refs" ? state.refs.length : (state.frames.first?1:0) + (state.frames.last?1:0);
+}
+function effectiveRatio(){
+  const m = curModel();
+  const imgs = imageCount();
+  const r = $("#ratio").value;
+  if (state.mode === "frames" && imgs) return { value:"adaptive", note:"比例跟著首尾幀" , lock:true };
+  if (r === "adaptive" && (imgs === 0 || !m.adaptive))
+    return { value:"9:16", note: imgs===0 ? "純文字需指定比例，暫用 9:16" : `${m.label} 不支援自動比例，暫用 9:16` };
+  return { value:r, note:"" };
+}
+function calcCost(){
+  const p = curModel(), res = $("#res").value, dur = Number($("#dur").value);
+  const perSec = p.res[res];
+  const imgs = imageCount(); const extra = Math.max(0, imgs - p.freeImages);
+  const video = perSec * dur, img = extra * p.img;
+  return { total: video + img, video, img, extra, perSec, dur };
+}
+function updatePrice(){
+  const c = calcCost();
+  $("#price").textContent = `${fmtUSD(c.total)} · ${fmtTWD(c.total)}`;
+  $("#breakdown").textContent =
+    `${c.dur}s × $${c.perSec}` + (c.extra ? ` ＋ ${c.extra} 張圖 × $${curModel().img}` : "");
+  const er = effectiveRatio();
+  $("#ratio").disabled = !!er.lock;
+  $("#ratioWarn").textContent = er.note;
+  const p = $("#prompt").value.trim();
+  $("#btnGen").disabled = !p || p.length > 7000;
+}
+function saveDraft(){
+  save(LS.draft, { prompt:$("#prompt").value, model:$("#model").value, res:$("#res").value,
+    ratio:$("#ratio").value, dur:$("#dur").value, audio:$("#audio").checked, mode:state.mode });
+}
+function applyParams(d){
+  if (!d) return;
+  if (d.model && MODELS[d.model]) $("#model").value = d.model;
+  syncResOptions(d.res); syncModelLimits();
+  if (d.ratio) $("#ratio").value = d.ratio;
+  if (d.dur){ $("#dur").value = d.dur; $("#durVal").textContent = d.dur + "s"; }
+  if (typeof d.audio === "boolean") $("#audio").checked = d.audio;
+  if (typeof d.prompt === "string") $("#prompt").value = d.prompt;
+  if (d.mode) setMode(d.mode);
+  onPromptInput();
+}
+
+/* ===================== API ===================== */
+function workerUrl(path){
+  const base = (state.settings.worker || "").trim().replace(/\/$/, "");
+  if (!base) throw new Error("請先在「設定」填入 Worker 網址");
+  return base + path;
+}
+async function api(path, opts={}){
+  const res = await fetch(workerUrl(path), {
+    ...opts,
+    headers: { "Content-Type":"application/json", "X-Access-Code": state.settings.code || "", ...(opts.headers||{}) },
+  });
+  let data; const text = await res.text();
+  try { data = JSON.parse(text); } catch { data = { raw:text }; }
+  if (!res.ok) throw new Error(apiErr(data) || `HTTP ${res.status}`);
+  return data;
+}
+function apiErr(d){
+  if (!d) return "";
+  if (typeof d.error === "string") return d.error;
+  if (d.error?.message) return `${d.error.message}${d.error.code ? ` (${d.error.code})` : ""}`;
+  if (d.base_resp && d.base_resp.status_code !== 0) return `${d.base_resp.status_msg} (${d.base_resp.status_code})`;
+  if (d.message) return d.message;
+  return d.raw ? String(d.raw).slice(0,200) : "";
+}
+
+/* ===================== 收集這次的設定 ===================== */
+function snapshot(){
+  const key = $("#model").value, m = MODELS[key];
+  const er = effectiveRatio();
+  const refsMode = state.mode === "refs";
+  return {
+    key, m, mode: state.mode,
+    prompt: $("#prompt").value.trim(),
+    res: $("#res").value,
+    dur: Number($("#dur").value),
+    audio: m.audio && $("#audio").checked,
+    ratio: er.lock ? "adaptive" : er.value,
+    ratioNote: er.note, ratioLock: !!er.lock,
+    refs: refsMode ? state.refs.map(r => r.dataUrl) : [],
+    first: !refsMode && state.frames.first ? state.frames.first.dataUrl : null,
+    last:  !refsMode && state.frames.last  ? state.frames.last.dataUrl  : null,
+    cost: calcCost(),
+  };
+}
+
+/* ===================== Final 確認表 ===================== */
+let pending = null;
+$("#btnGen").onclick = () => openConfirm();
+function openConfirm(){
+  const s = snapshot(), m = s.m, c = s.cost;
+  pending = s;
+  $("#cModel").textContent = `${PROVIDERS[m.provider].label} · ${m.label}`;
+
+  const imgs = s.mode === "refs" ? s.refs.length : (s.first?1:0) + (s.last?1:0);
+  const modeTxt = s.mode === "refs"
+    ? (imgs ? `References ×${imgs}` : "純文字")
+    : (s.first && s.last ? "首幀＋尾幀" : s.first ? "首幀" : s.last ? "尾幀" : "純文字");
+  const ratioTxt = s.ratioLock ? "跟著圖片" : s.ratio === "adaptive" ? "自動" : s.ratio;
+  const specs = [
+    ["模式", modeTxt],
+    ["解析度", s.res],
+    ["比例", ratioTxt, s.ratioNote && !s.ratioLock ? s.ratioNote : ""],
+    ["長度", `${s.dur}s`],
+    ["音訊", s.audio ? "開" : "關"],
+    ["參考圖", s.mode === "refs" ? `${imgs} / ${m.maxRefs}` : "—"],
+  ];
+  $("#cSpecs").innerHTML = specs.map(([k,v,n]) =>
+    `<div class="spec"><div class="k">${k}</div><div class="v">${escapeHtml(v)}</div>${n ? `<div class="n">${escapeHtml(n)}</div>` : ""}</div>`).join("");
+
+  const thumbs = s.mode === "refs"
+    ? s.refs.map((u,i) => [u, String(i+1), i >= m.freeImages])
+    : [[s.first,"首"],[s.last,"尾"]].filter(x => x[0]).map(([u,l]) => [u, l, false]);
+  $("#cImgs").innerHTML = thumbs.map(([u,l,paid]) =>
+    `<div class="c-img ${paid ? "paid" : ""}" title="${paid ? "超過免費張數，另外計費" : ""}"><img src="${u}" alt=""><span>${l}</span></div>`).join("");
+
+  $("#cPrompt").textContent = s.prompt;
+
+  const warns = [];
+  if (!imgs) warns.push("沒有放任何圖片，會用純文字生成。");
+  if (c.extra) warns.push(`參考圖超過 ${m.freeImages} 張免費額度，多出的 ${c.extra} 張另外計費（橘框）。`);
+  if (s.mode === "frames" && s.refs.length === 0 && state.refs.length) warns.push("目前在 Frames 分頁，References 裡的圖不會送出。");
+  if (s.mode === "refs" && (state.frames.first || state.frames.last)) warns.push("目前在 References 分頁，Frames 裡的首尾幀不會送出。");
+  $("#cWarn").innerHTML = warns.map(w => `<div>⚠ ${escapeHtml(w)}</div>`).join("");
+
+  $("#cCost").textContent = `${fmtUSD(c.total)} · ${fmtTWD(c.total)}`;
+  $("#cCostSub").textContent = `${c.dur}s × $${c.perSec}` + (c.extra ? ` ＋ ${c.extra} × $${m.img}` : "") + "　預估價，實際以後台為準";
+
+  $("#confirm").classList.add("on");
+  setTimeout(() => $("#cGo").focus(), 30);
+}
+function closeConfirm(){ $("#confirm").classList.remove("on"); pending = null; }
+$("#cBack").onclick = closeConfirm;
+$("#confirm").onclick = e => { if (e.target.id === "confirm") closeConfirm(); };
+$("#cGo").onclick = () => submit();
+document.addEventListener("keydown", e => {
+  if (!$("#confirm").classList.contains("on")) return;
+  if (e.key === "Escape") closeConfirm();
+  if (e.key === "Enter" && !e.isComposing){ e.preventDefault(); submit(); }
+});
+
+async function submit(){
+  if (!pending) return;
+  const s = pending; pending = null;
+  $("#confirm").classList.remove("on");
+  const btn = $("#btnGen"), p = PROVIDERS[s.m.provider];
+  btn.disabled = true; btn.firstElementChild.textContent = "送出中…";
+  try{
+    const body = p.buildBody(s.m, s);
+    const data = await api(`/${s.m.provider}/create`, { method:"POST", body: JSON.stringify(body) });
+    const id = p.parseCreate(data);
+    if (!id) throw new Error(apiErr(data) || "沒有拿到 task id：" + JSON.stringify(data).slice(0,200));
+    const job = {
+      id, provider: s.m.provider, created: Date.now(), status:"queued",
+      params:{ prompt:s.prompt, model:s.key, res:s.res, ratio:s.ratio, dur:s.dur, audio:s.audio, mode:s.mode },
+      images: s.refs.length + (s.first?1:0) + (s.last?1:0), cost: s.cost.total,
+    };
+    state.jobs.unshift(job); save(LS.jobs, state.jobs); renderFeed();
+    toast("已送出，生成通常要幾分鐘");
+    pollSoon();
+  }catch(e){
+    toast("送出失敗：" + e.message, true);
+  }finally{
+    btn.firstElementChild.textContent = "Generate"; updatePrice();
+  }
+}
+
+/* ===================== 輪詢 ===================== */
+let pollTimer = null;
+function pollSoon(){ clearTimeout(pollTimer); pollTimer = setTimeout(pollAll, 3000); }
+async function pollAll(){
+  clearTimeout(pollTimer);
+  const pending = state.jobs.filter(j => j.status === "queued" || j.status === "running");
+  for (const j of pending) await refreshJob(j, false);
+  if (state.jobs.some(j => j.status === "queued" || j.status === "running"))
+    pollTimer = setTimeout(pollAll, POLL_MS);
+}
+async function refreshJob(j, manual){
+  try{
+    const prov = j.provider || "minimax";
+    const t = PROVIDERS[prov].parseTask(await api(`/${prov}/task/${encodeURIComponent(j.id)}`));
+    j.status = t.status || j.status;
+    if (t.url){ j.url = t.url; j.urlAt = Date.now(); }
+    if (t.error) j.error = t.error;
+    if (t.ratio) j.outRatio = t.ratio;
+    j.lastErr = null;
+  }catch(e){
+    j.lastErr = e.message;
+    if (manual) toast("查詢失敗：" + e.message, true);
+  }
+  save(LS.jobs, state.jobs); renderFeed();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollSoon(); });
+
+/* ===================== 生成紀錄 ===================== */
+function renderFeed(){
+  const feed = $("#feed");
+  const spent = state.jobs.filter(j => j.status === "succeeded").reduce((s,j) => s + (j.cost||0), 0);
+  const month = new Date(); month.setDate(1); month.setHours(0,0,0,0);
+  const monthSpent = state.jobs.filter(j => j.status === "succeeded" && j.created >= month.getTime()).reduce((s,j)=>s+(j.cost||0),0);
+  $("#total").textContent = state.jobs.length ? `本月預估 ${fmtUSD(monthSpent)} · ${fmtTWD(monthSpent)}　累計 ${fmtUSD(spent)}` : "";
+  if (!state.jobs.length){ feed.innerHTML = `<div class="empty">還沒有生成紀錄</div>`; return; }
+  feed.innerHTML = "";
+  state.jobs.forEach(j => {
+    const el = document.createElement("div"); el.className = "job";
+    const ratio = j.outRatio || j.params.ratio;
+    const wide = ratio && ratio !== "adaptive" && (() => { const [a,b] = ratio.split(":").map(Number); return a > b; })();
+    let media;
+    if (j.status === "succeeded" && j.url)
+      media = `<video src="${j.url}" controls loop playsinline preload="metadata"></video>`;
+    else if (j.status === "failed" || j.status === "cancelled")
+      media = `<div class="state">✕ ${j.status === "failed" ? "生成失敗" : "已取消"}</div>`;
+    else
+      media = `<div class="state"><div class="spin"></div>${j.status === "running" ? "生成中…" : "排隊中…"}<br><span style="font-size:11px">${timeAgo(j.created)}</span></div>`;
+    const cls = j.status === "succeeded" ? "ok" : (j.status === "failed" || j.status === "cancelled") ? "err" : "run";
+    el.innerHTML = `
+      <div class="media ${wide ? "wide" : ""}">${media}</div>
+      <div class="body">
+        <div class="tags">
+          <span class="tag ${cls}">${j.status}</span>
+          <span class="tag">${escapeHtml(modelLabel(j.params.model))}</span>
+          <span class="tag">${j.params.res}</span>
+          <span class="tag">${j.params.dur}s</span>
+          <span class="tag">${j.params.mode === "refs" ? `refs ×${j.images}` : `frames ×${j.images}`}</span>
+          <span class="tag">${fmtTWD(j.cost||0)}</span>
+        </div>
+        <div class="ptext" title="點擊展開">${escapeHtml(j.params.prompt)}</div>
+        ${j.error ? `<div class="err-msg">${escapeHtml(j.error)}</div>` : ""}
+        ${j.lastErr ? `<div class="err-msg">查詢錯誤：${escapeHtml(j.lastErr)}</div>` : ""}
+        <div class="actions">
+          ${j.status === "succeeded" ? `<button class="primary" data-a="dl">下載</button>` : ""}
+          ${j.status === "succeeded" ? `<button data-a="relink" title="影片連結有時效，過期時重新取得">重新取得連結</button>` : ""}
+          ${(j.status === "queued" || j.status === "running") ? `<button data-a="refresh">立即查詢</button>` : ""}
+          <button data-a="reuse">沿用設定</button>
+          <button data-a="copy">複製 prompt</button>
+          <button data-a="del">刪除</button>
+        </div>
+      </div>`;
+    $(".ptext", el).onclick = e => e.currentTarget.classList.toggle("open");
+    const v = $("video", el);
+    if (v) v.onerror = () => { v.replaceWith(Object.assign(document.createElement("div"), { className:"state", textContent:"連結已過期，按「重新取得連結」" })); };
+    el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => jobAction(j, b.dataset.a, b));
+    feed.appendChild(el);
+  });
+}
+async function jobAction(j, a, btn){
+  if (a === "refresh" || a === "relink"){ await refreshJob(j, true); if (a === "relink") toast("已更新連結"); if (a==="refresh") pollSoon(); }
+  if (a === "copy"){ await navigator.clipboard.writeText(j.params.prompt); toast("已複製"); }
+  if (a === "reuse"){ applyParams(j.params); toast("已套用設定（圖片需重新放入）"); window.scrollTo({top:0, behavior:"smooth"}); }
+  if (a === "del"){ if (!confirm("只會刪除這筆本機紀錄，確定？")) return; state.jobs = state.jobs.filter(x => x !== j); save(LS.jobs, state.jobs); renderFeed(); }
+  if (a === "dl"){
+    const old = btn.textContent; btn.textContent = "下載中…"; btn.disabled = true;
+    try{
+      const name = `denistudio_${modelLabel(j.params.model).replace(/\s+/g,"-")}_${j.params.res}_${j.id}.mp4`;
+      const u = workerUrl(`/download?url=${encodeURIComponent(j.url)}&name=${encodeURIComponent(name)}`);
+      const res = await fetch(u, { headers:{ "X-Access-Code": state.settings.code || "" } });
+      if (!res.ok){ let m = `HTTP ${res.status}`; try{ m = (await res.json()).error || m; }catch{} throw new Error(m); }
+      const blob = await res.blob();
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+    }catch(e){
+      toast("下載失敗：" + e.message + "，可按「重新取得連結」再試", true);
+    }finally{ btn.textContent = old; btn.disabled = false; }
+  }
+}
+function modelLabel(k){ return MODELS[k]?.label || String(k).split("/").pop(); }
+function timeAgo(t){ const m = Math.round((Date.now()-t)/60000); return m < 1 ? "剛送出" : `${m} 分鐘前送出`; }
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+/* ===================== 設定 ===================== */
+function openSettings(){
+  $("#sWorker").value = state.settings.worker || ""; $("#sCode").value = state.settings.code || "";
+  $("#sRate").value = state.settings.rate || 31; $("#settings").classList.add("on");
+}
+$("#btnSettings").onclick = openSettings;
+$("#sCancel").onclick = () => $("#settings").classList.remove("on");
+$("#sSave").onclick = () => {
+  state.settings = { worker:$("#sWorker").value.trim(), code:$("#sCode").value, rate:Number($("#sRate").value)||31 };
+  save(LS.settings, state.settings); $("#settings").classList.remove("on"); updatePrice(); renderFeed(); toast("已儲存"); pollSoon();
+};
+$("#sTest").onclick = async () => {
+  const prev = state.settings;
+  state.settings = { worker:$("#sWorker").value.trim(), code:$("#sCode").value, rate:Number($("#sRate").value)||31 };
+  try{
+    await api("/minimax/task/0");         // 通行碼對的話會打到 MiniMax，回 invalid task_id 也算連線成功
+    toast("連線成功");
+  }catch(e){
+    if (/通行碼|Origin|Worker|fetch|Failed/i.test(e.message)) toast("連線失敗：" + e.message, true);
+    else toast("連線成功（MiniMax 回應：" + e.message + "）");
+  }finally{ state.settings = prev; }
+};
+
+/* ===================== 初始化 ===================== */
+buildModelSelect(); syncResOptions(); syncModelLimits();
+const draft = load(LS.draft, null);
+if (draft) applyParams(draft); else { $("#model").value = "minimax/MiniMax-H3"; syncResOptions("2K"); $("#ratio").value = "9:16"; }
+renderRefs(); renderFrames(); updatePrice(); renderFeed();
+if (!state.settings.worker) openSettings(); else pollSoon();
+</script>
+</body>
+</html>
