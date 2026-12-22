@@ -47,6 +47,10 @@
   .tile .x{position:absolute;right:4px;top:4px;width:20px;height:20px;border-radius:50%;border:0;
     background:rgba(0,0,0,.7);cursor:pointer;font-size:12px;line-height:20px;padding:0;display:none}
   .tile:hover .x{display:block}
+  .tile video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+  .tile .dur{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.7);font:600 10px var(--mono);padding:1px 5px;border-radius:5px}
+  .sub-h{display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 8px;font-size:13px;font-weight:600}
+  .sub-h span{font:11px var(--mono);color:var(--muted);font-weight:400}
   .tile.add{display:grid;place-items:center;font-size:26px;color:var(--muted)}
   .tile.add:hover{color:var(--text);border-color:#444}
   .tile.drag{border-color:var(--accent)}
@@ -132,7 +136,9 @@
   .c-imgs{display:flex;gap:6px;flex-wrap:wrap}
   .c-imgs:empty{display:none}
   .c-img{position:relative;width:52px;height:52px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
-  .c-img img{width:100%;height:100%;object-fit:cover}
+  .c-img img,.c-img video{width:100%;height:100%;object-fit:cover;display:block}
+  .c-img.vid{width:76px}
+  .c-img em{position:absolute;right:3px;bottom:3px;background:rgba(0,0,0,.75);font:600 10px var(--mono);font-style:normal;padding:0 4px;border-radius:4px}
   .c-img span{position:absolute;left:3px;top:3px;background:rgba(0,0,0,.75);font:600 10px var(--mono);padding:0 4px;border-radius:4px}
   .c-img.paid{border-color:#ffb35d}
   .c-prompt{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;
@@ -166,8 +172,11 @@
     <!-- References -->
     <section class="card" id="paneRefs">
       <div class="card-h"><h3>References</h3><button class="link" id="resetRefs">Reset</button></div>
+      <div class="sub-h">Images <span id="imgCount">0 / 9</span></div>
       <div class="grid" id="refGrid"></div>
-      <p class="hint">最多 9 張，前 5 張免費。點縮圖把「reference image N」插入 prompt；拖曳可調整順序。</p>
+      <div class="sub-h">Videos <span id="vidCount">0 / 3 · 0s / 15s</span></div>
+      <div class="grid" id="vidGrid"></div>
+      <p class="hint">圖片最多 9 張，前 5 張免費；影片最多 3 支、合計 15 秒內，MP4 或 MOV，每支 2–15 秒、50 MB 內，按秒計費。點縮圖會把「reference image N」或「reference video N」插入 prompt，拖曳可以調整順序。</p>
     </section>
 
     <!-- Frames -->
@@ -271,16 +280,19 @@ const MODELS = {
     provider:"minimax", id:"MiniMax-H3", label:"H3",
     res:{ "768P":0.08, "2K":0.13 }, img:0.04, freeImages:5,
     maxRefs:9, frames:true, dur:[4,15], adaptive:true, audio:true,
+    vidIn:{ "768P":0.08, "2K":0.13 }, maxVideos:3, maxVideoTotal:15,
   },
   "minimax/MiniMax-H3-Highspeed": {
     provider:"minimax", id:"MiniMax-H3-Highspeed", label:"H3 Highspeed",
     res:{ "480P":0.04, "768P":0.06 }, img:0.03, freeImages:5,
     maxRefs:9, frames:true, dur:[4,15], adaptive:true, audio:true,
+    vidIn:{ "480P":0.04, "768P":0.06 }, maxVideos:3, maxVideoTotal:15,
   },
   "minimax/MiniMax-H3-Lite": {
     provider:"minimax", id:"MiniMax-H3-Lite", label:"H3 Lite",
     res:{ "480P":0.025, "768P":0.04 }, img:0.02, freeImages:5,
     maxRefs:9, frames:true, dur:[4,15], adaptive:false, audio:true,
+    vidIn:{ "480P":0.025, "768P":0.04 }, maxVideos:3, maxVideoTotal:15,
   },
 };
 
@@ -291,6 +303,7 @@ const PROVIDERS = {
     buildBody(m, s){
       const content = [{ type:"text", text:s.prompt }];
       s.refs.forEach(r => content.push({ type:"image_url", image_url:{ url:r }, role:"reference_image" }));
+      s.videos.forEach(v => content.push({ type:"video_url", video_url:{ url:v.dataUrl }, role:"reference_video" }));
       if (s.first) content.push({ type:"image_url", image_url:{ url:s.first }, role:"first_frame" });
       if (s.last)  content.push({ type:"image_url", image_url:{ url:s.last },  role:"last_frame" });
       const body = { model:m.id, content, resolution:s.res, duration:s.dur, generate_audio:s.audio, response_format:"task" };
@@ -319,6 +332,7 @@ const $ = (s, el=document) => el.querySelector(s);
 const state = {
   mode: "refs",
   refs: [],                 // [{id, dataUrl}]
+  videos: [],               // [{id, dataUrl, objUrl, dur, w, h, size, name}]
   frames: { first:null, last:null },
   settings: load(LS.settings, { worker:"", code:"", rate:31 }),
   jobs: load(LS.jobs, []),
@@ -359,6 +373,7 @@ function fileToDataUrl(file){
 /* ===================== References ===================== */
 function renderRefs(){
   const g = $("#refGrid"); g.innerHTML = "";
+  $("#imgCount").textContent = `${state.refs.length} / ${curModel().maxRefs}`;
   if (state.refs.length < curModel().maxRefs){
     const add = document.createElement("div");
     add.className = "tile add"; add.textContent = "+";
@@ -386,6 +401,11 @@ function renderRefs(){
   });
 }
 async function addRefs(files){
+  const all = [...files];
+  const vids = all.filter(isVideoFile);
+  if (vids.length) addVideos(vids);
+  files = all.filter(f => f.type.startsWith("image/"));
+  if (!files.length) return;
   const MAX = curModel().maxRefs, room = MAX - state.refs.length;
   const list = [...files].filter(f => f.type.startsWith("image/")).slice(0, room);
   if (files.length > room) toast(`最多 ${MAX} 張，多的已略過`);
@@ -403,6 +423,88 @@ function insertToken(text){
   ta.value = before + pad + text + " " + after;
   const pos = (before + pad + text + " ").length;
   ta.focus(); ta.setSelectionRange(pos, pos); onPromptInput();
+}
+
+/* ===================== Reference videos ===================== */
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+function isVideoFile(f){ return /^video\/(mp4|quicktime)$/.test(f.type) || /\.(mp4|mov)$/i.test(f.name); }
+function videoTotal(){ return state.videos.reduce((a,v) => a + v.dur, 0); }
+function readVideoMeta(objUrl){
+  return new Promise((resolve, reject) => {
+    const v = document.createElement("video");
+    v.preload = "metadata"; v.muted = true;
+    const t = setTimeout(() => reject(new Error("timeout")), 15000);
+    v.onloadedmetadata = () => { clearTimeout(t); resolve({ dur:v.duration, w:v.videoWidth, h:v.videoHeight }); };
+    v.onerror = () => { clearTimeout(t); reject(new Error("decode")); };
+    v.src = objUrl;
+  });
+}
+function fileToDataUrlRaw(file){
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^;]*;/, `data:${/\.mov$/i.test(file.name) || file.type === "video/quicktime" ? "video/quicktime" : "video/mp4"};`));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+async function addVideos(files){
+  const m = curModel();
+  if (!m.maxVideos){ toast(`${m.label} 不支援參考影片`, true); return; }
+  for (const f of files){
+    if (!isVideoFile(f)){ toast(`${f.name}：只支援 MP4 或 MOV`, true); continue; }
+    if (state.videos.length >= m.maxVideos){ toast(`參考影片最多 ${m.maxVideos} 支`, true); break; }
+    if (f.size > MAX_VIDEO_BYTES){ toast(`${f.name}：超過 50 MB`, true); continue; }
+    const objUrl = URL.createObjectURL(f);
+    let meta;
+    try { meta = await readVideoMeta(objUrl); }
+    catch { URL.revokeObjectURL(objUrl); toast(`${f.name}：瀏覽器讀不到這支影片，請轉成 H.264 的 MP4 再試`, true); continue; }
+    const dur = Math.round(meta.dur * 10) / 10;
+    const ar = meta.w / meta.h;
+    let err = "";
+    if (!isFinite(dur) || dur < 2 || dur > 15) err = `每支要 2–15 秒（這支 ${dur}s）`;
+    else if (videoTotal() + dur > m.maxVideoTotal) err = `影片合計不能超過 ${m.maxVideoTotal} 秒（目前 ${videoTotal().toFixed(1)}s）`;
+    else if (Math.min(meta.w, meta.h) < 256 || Math.max(meta.w, meta.h) > 5760) err = `尺寸要在 256–5760 px（這支 ${meta.w}×${meta.h}）`;
+    else if (ar < 0.4 || ar > 2.5) err = "長寬比要在 0.4 到 2.5 之間";
+    if (err){ URL.revokeObjectURL(objUrl); toast(`${f.name}：${err}`, true); continue; }
+    try{
+      const dataUrl = await fileToDataUrlRaw(f);
+      state.videos.push({ id:uid(), dataUrl, objUrl, dur, w:meta.w, h:meta.h, size:f.size, name:f.name });
+    }catch(e){ URL.revokeObjectURL(objUrl); toast(`${f.name}：讀取失敗`, true); }
+  }
+  renderVids(); updatePrice();
+}
+function renderVids(){
+  const m = curModel(), g = $("#vidGrid"); g.innerHTML = "";
+  const max = m.maxVideos || 0;
+  $("#vidCount").textContent = `${state.videos.length} / ${max} · ${videoTotal().toFixed(1)}s / ${m.maxVideoTotal || 0}s`;
+  if (state.videos.length < max && videoTotal() < (m.maxVideoTotal || 0) - 1.99){
+    const add = document.createElement("div");
+    add.className = "tile add"; add.textContent = "+"; add.title = "加入參考影片";
+    add.onclick = () => openPicker("videos");
+    addDrop(add, files => addVideos([...files]));
+    g.appendChild(add);
+  }
+  state.videos.forEach((v, i) => {
+    const t = document.createElement("div");
+    t.className = "tile"; t.draggable = true; t.title = `${v.name}\n點擊插入 reference video ${i+1}`;
+    t.innerHTML = `<video src="${v.objUrl}#t=0.1" muted playsinline preload="metadata"></video><span class="num">V${i+1}</span><span class="dur">${v.dur}s</span><button class="x" title="移除">✕</button>`;
+    const vid = $("video", t);
+    t.onmouseenter = () => { vid.play().catch(()=>{}); };
+    t.onmouseleave = () => { vid.pause(); vid.currentTime = 0.1; };
+    t.onclick = e => { if (e.target.closest(".x")) return; insertToken(`reference video ${i+1}`); };
+    $(".x", t).onclick = () => { URL.revokeObjectURL(v.objUrl); state.videos.splice(i,1); renderVids(); updatePrice(); };
+    t.ondragstart = e => { e.dataTransfer.setData("text/vid-index", String(i)); };
+    t.ondragover = e => { if ([...e.dataTransfer.types].includes("text/vid-index")){ e.preventDefault(); t.classList.add("drag"); } };
+    t.ondragleave = () => t.classList.remove("drag");
+    t.ondrop = e => {
+      t.classList.remove("drag");
+      const from = e.dataTransfer.getData("text/vid-index");
+      if (from === "") return;
+      e.preventDefault();
+      const [x] = state.videos.splice(Number(from),1); state.videos.splice(i,0,x); renderVids();
+    };
+    g.appendChild(t);
+  });
 }
 
 /* ===================== Frames ===================== */
@@ -434,11 +536,16 @@ document.querySelectorAll(".frame").forEach(el => {
 /* ===================== 檔案選擇 / 拖放 / 貼上 ===================== */
 function openPicker(target){
   state.pickerTarget = target;
-  const p = $("#filePicker"); p.multiple = target === "refs"; p.value = ""; p.click();
+  const p = $("#filePicker");
+  p.multiple = target === "refs" || target === "videos";
+  p.accept = target === "videos" ? "video/mp4,video/quicktime,.mp4,.mov" : target === "refs" ? "image/*,video/mp4,video/quicktime,.mp4,.mov" : "image/*";
+  p.value = ""; p.click();
 }
 $("#filePicker").onchange = e => {
   const files = e.target.files; if (!files.length) return;
-  if (state.pickerTarget === "refs") addRefs(files); else setFrame(state.pickerTarget, files[0]);
+  if (state.pickerTarget === "refs") addRefs(files);
+  else if (state.pickerTarget === "videos") addVideos([...files]);
+  else setFrame(state.pickerTarget, files[0]);
 };
 function addDrop(el, cb){
   el.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")){ e.preventDefault(); el.classList.add("drag"); } });
@@ -450,7 +557,7 @@ function addDrop(el, cb){
   });
 }
 document.addEventListener("paste", e => {
-  const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith("image/"));
+  const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith("image/") || isVideoFile(f));
   if (!files.length) return;
   e.preventDefault();
   if (state.mode === "refs") addRefs(files);
@@ -465,7 +572,7 @@ function setMode(m){
   $("#paneRefs").hidden = m !== "refs"; $("#paneFrames").hidden = m !== "frames";
   updatePrice();
 }
-$("#resetRefs").onclick = () => { state.refs = []; renderRefs(); updatePrice(); };
+$("#resetRefs").onclick = () => { state.videos.forEach(v => URL.revokeObjectURL(v.objUrl)); state.refs = []; state.videos = []; renderRefs(); renderVids(); updatePrice(); };
 $("#resetFrames").onclick = () => { state.frames = { first:null, last:null }; renderFrames(); updatePrice(); };
 
 /* ===================== 參數 ===================== */
@@ -485,6 +592,9 @@ function syncModelLimits(){
   $("#audio").disabled = !m.audio;
   document.querySelector('.tabs [data-mode=frames]').disabled = !m.frames;
   if (!m.frames && state.mode === "frames") setMode("refs");
+  const vmax = m.maxVideos || 0;
+  if (state.videos.length > vmax){ state.videos.slice(vmax).forEach(v => URL.revokeObjectURL(v.objUrl)); state.videos = state.videos.slice(0, vmax); toast(vmax ? `這個模型最多 ${vmax} 支參考影片，多的已移除` : `${m.label} 不支援參考影片，已移除`); }
+  if (typeof renderVids === "function" && $("#vidGrid")) renderVids();
   if (state.refs.length > m.maxRefs){ state.refs = state.refs.slice(0, m.maxRefs); toast(`這個模型最多 ${m.maxRefs} 張參考圖，多的已移除`); }
   renderRefs();
 }
@@ -509,9 +619,10 @@ $("#prompt").oninput = onPromptInput;
 function imageCount(){
   return state.mode === "refs" ? state.refs.length : (state.frames.first?1:0) + (state.frames.last?1:0);
 }
+function activeVideos(){ return state.mode === "refs" ? state.videos : []; }
 function effectiveRatio(){
   const m = curModel();
-  const imgs = imageCount();
+  const imgs = imageCount() + activeVideos().length;
   const r = $("#ratio").value;
   if (state.mode === "frames" && imgs) return { value:"adaptive", note:"比例跟著首尾幀" , lock:true };
   if (r === "adaptive" && (imgs === 0 || !m.adaptive))
@@ -522,14 +633,17 @@ function calcCost(){
   const p = curModel(), res = $("#res").value, dur = Number($("#dur").value);
   const perSec = p.res[res];
   const imgs = imageCount(); const extra = Math.max(0, imgs - p.freeImages);
-  const video = perSec * dur, img = extra * p.img;
-  return { total: video + img, video, img, extra, perSec, dur };
+  const vidSec = Math.round(activeVideos().reduce((a,v) => a + v.dur, 0) * 10) / 10;
+  const vidRate = (p.vidIn && p.vidIn[res]) || 0;
+  const video = perSec * dur, img = extra * p.img, vin = vidSec * vidRate;
+  return { total: video + img + vin, video, img, vin, vidSec, vidRate, extra, perSec, dur };
 }
 function updatePrice(){
   const c = calcCost();
   $("#price").textContent = `${fmtUSD(c.total)} · ${fmtTWD(c.total)}`;
   $("#breakdown").textContent =
-    `${c.dur}s × $${c.perSec}` + (c.extra ? ` ＋ ${c.extra} 張圖 × $${curModel().img}` : "");
+    `${c.dur}s × $${c.perSec}` + (c.extra ? ` ＋ ${c.extra} 張圖 × $${curModel().img}` : "") +
+    (c.vidSec ? ` ＋ 影片 ${c.vidSec}s × $${c.vidRate}` : "");
   const er = effectiveRatio();
   $("#ratio").disabled = !!er.lock;
   $("#ratioWarn").textContent = er.note;
@@ -591,6 +705,7 @@ function snapshot(){
     ratio: er.lock ? "adaptive" : er.value,
     ratioNote: er.note, ratioLock: !!er.lock,
     refs: refsMode ? state.refs.map(r => r.dataUrl) : [],
+    videos: refsMode ? state.videos.map(v => ({ dataUrl:v.dataUrl, objUrl:v.objUrl, dur:v.dur })) : [],
     first: !refsMode && state.frames.first ? state.frames.first.dataUrl : null,
     last:  !refsMode && state.frames.last  ? state.frames.last.dataUrl  : null,
     cost: calcCost(),
@@ -606,8 +721,9 @@ function openConfirm(){
   $("#cModel").textContent = `${PROVIDERS[m.provider].label} · ${m.label}`;
 
   const imgs = s.mode === "refs" ? s.refs.length : (s.first?1:0) + (s.last?1:0);
+  const vids = s.videos.length;
   const modeTxt = s.mode === "refs"
-    ? (imgs ? `References ×${imgs}` : "純文字")
+    ? (imgs || vids ? "References" : "純文字")
     : (s.first && s.last ? "首幀＋尾幀" : s.first ? "首幀" : s.last ? "尾幀" : "純文字");
   const ratioTxt = s.ratioLock ? "跟著圖片" : s.ratio === "adaptive" ? "自動" : s.ratio;
   const specs = [
@@ -616,7 +732,7 @@ function openConfirm(){
     ["比例", ratioTxt, s.ratioNote && !s.ratioLock ? s.ratioNote : ""],
     ["長度", `${s.dur}s`],
     ["音訊", s.audio ? "開" : "關"],
-    ["參考圖", s.mode === "refs" ? `${imgs} / ${m.maxRefs}` : "—"],
+    ["參考素材", s.mode === "refs" ? `${imgs} 圖 · ${vids} 影片` : "—", vids ? `影片共 ${c.vidSec}s` : ""],
   ];
   $("#cSpecs").innerHTML = specs.map(([k,v,n]) =>
     `<div class="spec"><div class="k">${k}</div><div class="v">${escapeHtml(v)}</div>${n ? `<div class="n">${escapeHtml(n)}</div>` : ""}</div>`).join("");
@@ -625,19 +741,29 @@ function openConfirm(){
     ? s.refs.map((u,i) => [u, String(i+1), i >= m.freeImages])
     : [[s.first,"首"],[s.last,"尾"]].filter(x => x[0]).map(([u,l]) => [u, l, false]);
   $("#cImgs").innerHTML = thumbs.map(([u,l,paid]) =>
-    `<div class="c-img ${paid ? "paid" : ""}" title="${paid ? "超過免費張數，另外計費" : ""}"><img src="${u}" alt=""><span>${l}</span></div>`).join("");
+    `<div class="c-img ${paid ? "paid" : ""}" title="${paid ? "超過免費張數，另外計費" : ""}"><img src="${u}" alt=""><span>${l}</span></div>`).join("") +
+    s.videos.map((v,i) =>
+    `<div class="c-img vid paid" title="參考影片按秒計費"><video src="${v.objUrl}#t=0.1" muted preload="metadata"></video><span>V${i+1}</span><em>${v.dur}s</em></div>`).join("");
 
   $("#cPrompt").textContent = s.prompt;
 
   const warns = [];
-  if (!imgs) warns.push("沒有放任何圖片，會用純文字生成。");
+  if (!imgs && !vids) warns.push(s.mode === "refs" ? "沒有放任何圖片或影片，會用純文字生成。" : "沒有放任何圖片，會用純文字生成。");
+  if (vids) warns.push(`參考影片按秒計費：${c.vidSec}s × $${c.vidRate} = ${fmtUSD(c.vin)}（橘框）。`);
+  if (s.mode === "frames" && state.videos.length) warns.push("目前在 Frames 分頁，References 裡的影片不會送出。");
+  const bodyMB = (s.prompt.length + s.refs.reduce((a,r) => a + r.length, 0) + s.videos.reduce((a,v) => a + v.dataUrl.length, 0)
+    + (s.first ? s.first.length : 0) + (s.last ? s.last.length : 0)) / 1048576;
+  s.tooBig = bodyMB > 63;
+  if (s.tooBig) warns.push(`這次送出的資料約 ${bodyMB.toFixed(1)} MB，超過 64 MB 上限。請縮短或壓縮影片。`);
   if (c.extra) warns.push(`參考圖超過 ${m.freeImages} 張免費額度，多出的 ${c.extra} 張另外計費（橘框）。`);
   if (s.mode === "frames" && s.refs.length === 0 && state.refs.length) warns.push("目前在 Frames 分頁，References 裡的圖不會送出。");
   if (s.mode === "refs" && (state.frames.first || state.frames.last)) warns.push("目前在 References 分頁，Frames 裡的首尾幀不會送出。");
   $("#cWarn").innerHTML = warns.map(w => `<div>⚠ ${escapeHtml(w)}</div>`).join("");
 
   $("#cCost").textContent = `${fmtUSD(c.total)} · ${fmtTWD(c.total)}`;
-  $("#cCostSub").textContent = `${c.dur}s × $${c.perSec}` + (c.extra ? ` ＋ ${c.extra} × $${m.img}` : "") + "　預估價，實際以後台為準";
+  $("#cCostSub").textContent = `${c.dur}s × $${c.perSec}` + (c.extra ? ` ＋ ${c.extra} × $${m.img}` : "") +
+    (c.vidSec ? ` ＋ ${c.vidSec}s × $${c.vidRate}` : "") + "　預估價，實際以後台為準";
+  $("#cGo").disabled = !!s.tooBig;
 
   $("#confirm").classList.add("on");
   setTimeout(() => $("#cGo").focus(), 30);
@@ -653,7 +779,7 @@ document.addEventListener("keydown", e => {
 });
 
 async function submit(){
-  if (!pending) return;
+  if (!pending || pending.tooBig) return;
   const s = pending; pending = null;
   $("#confirm").classList.remove("on");
   const btn = $("#btnGen"), p = PROVIDERS[s.m.provider];
@@ -666,7 +792,7 @@ async function submit(){
     const job = {
       id, provider: s.m.provider, created: Date.now(), status:"queued",
       params:{ prompt:s.prompt, model:s.key, res:s.res, ratio:s.ratio, dur:s.dur, audio:s.audio, mode:s.mode },
-      images: s.refs.length + (s.first?1:0) + (s.last?1:0), cost: s.cost.total,
+      images: s.refs.length + (s.first?1:0) + (s.last?1:0), videos: s.videos.length, cost: s.cost.total,
     };
     state.jobs.unshift(job); save(LS.jobs, state.jobs); renderFeed();
     toast("已送出，生成通常要幾分鐘");
@@ -734,7 +860,7 @@ function renderFeed(){
           <span class="tag">${escapeHtml(modelLabel(j.params.model))}</span>
           <span class="tag">${j.params.res}</span>
           <span class="tag">${j.params.dur}s</span>
-          <span class="tag">${j.params.mode === "refs" ? `refs ×${j.images}` : `frames ×${j.images}`}</span>
+          <span class="tag">${j.params.mode === "refs" ? `img ×${j.images}${j.videos ? ` · vid ×${j.videos}` : ""}` : `frames ×${j.images}`}</span>
           <span class="tag">${fmtTWD(j.cost||0)}</span>
         </div>
         <div class="ptext" title="點擊展開">${escapeHtml(j.params.prompt)}</div>
