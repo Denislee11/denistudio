@@ -65,7 +65,19 @@
   .frame.drag{border-color:var(--accent)}
   .frame .lbl{position:absolute;left:6px;bottom:6px;z-index:2;background:rgba(0,0,0,.7);font-size:11px;padding:1px 7px;border-radius:6px;color:var(--text)}
 
-  textarea{width:100%;min-height:160px;resize:vertical;background:transparent;border:0;outline:none;line-height:1.55}
+  .pwrap{position:relative}
+  .pwrap textarea,.pwrap .hl{font:inherit;font-size:14px;line-height:1.55;letter-spacing:normal;padding:0;margin:0;border:0;
+    white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;tab-size:4;scrollbar-gutter:stable}
+  .pwrap .hl{position:absolute;inset:0;overflow:hidden;color:transparent;pointer-events:none}
+  textarea{position:relative;width:100%;min-height:160px;resize:vertical;background:transparent;outline:none;overflow-y:auto;display:block}
+  mark{color:transparent;border-radius:4px;box-shadow:0 0 0 2px var(--mk)}
+  mark.ok{background:rgba(216,255,60,.28);--mk:rgba(216,255,60,.28)}
+  mark.bad{background:rgba(255,93,93,.35);--mk:rgba(255,93,93,.35)}
+  .c-prompt mark{color:inherit}
+  .c-prompt mark.ok{background:rgba(216,255,60,.18);color:var(--accent)}
+  .c-prompt mark.bad{background:rgba(255,93,93,.22);color:#ffb3b3}
+  .tile.linked{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .tile.linked .num{background:var(--accent);color:var(--accent-ink)}
   .count{font:11px var(--mono);color:var(--muted);text-align:right}
 
   .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -176,7 +188,7 @@
       <div class="grid" id="refGrid"></div>
       <div class="sub-h">Videos <span id="vidCount">0 / 3 · 0s / 15s</span></div>
       <div class="grid" id="vidGrid"></div>
-      <p class="hint">圖片最多 9 張，前 5 張免費；影片最多 3 支、合計 15 秒內，MP4 或 MOV，每支 2–15 秒、50 MB 內，按秒計費。點縮圖會把「reference image N」或「reference video N」插入 prompt，拖曳可以調整順序。</p>
+      <p class="hint">圖片最多 9 張，前 5 張免費；影片最多 3 支、合計 15 秒內，MP4 或 MOV，每支 2–15 秒、50 MB 內，按秒計費。點縮圖插入 @Image N／@Video N，prompt 裡有對到的素材會亮綠色，對不到的會標紅；拖曳可以調整順序。</p>
     </section>
 
     <!-- Frames -->
@@ -191,7 +203,7 @@
 
     <section class="card">
       <div class="card-h"><h3>Prompt</h3><span class="count" id="count">0 / 7000</span></div>
-      <textarea id="prompt" placeholder="描述畫面、動作、鏡頭…"></textarea>
+      <div class="pwrap"><div class="hl" id="promptHl" aria-hidden="true"></div><textarea id="prompt" placeholder="描述畫面、動作、鏡頭…  用 @Image 1、@Video 1 指定參考素材"></textarea></div>
     </section>
 
     <section class="card">
@@ -383,9 +395,9 @@ function renderRefs(){
   }
   state.refs.forEach((r, i) => {
     const t = document.createElement("div");
-    t.className = "tile"; t.draggable = true; t.title = `點擊插入 reference image ${i+1}`;
+    t.className = "tile"; t.draggable = true; t.title = `點擊插入 @Image ${i+1}`;
     t.innerHTML = `<img src="${r.dataUrl}" alt=""><span class="num">${i+1}</span><button class="x" title="移除">✕</button>`;
-    t.onclick = e => { if (e.target.closest(".x")) return; insertToken(`reference image ${i+1}`); };
+    t.onclick = e => { if (e.target.closest(".x")) return; insertToken(`@Image ${i+1}`); };
     $(".x", t).onclick = () => { state.refs.splice(i,1); renderRefs(); updatePrice(); };
     t.ondragstart = e => { e.dataTransfer.setData("text/ref-index", String(i)); };
     t.ondragover = e => { if ([...e.dataTransfer.types].includes("text/ref-index")){ e.preventDefault(); t.classList.add("drag"); } };
@@ -395,7 +407,7 @@ function renderRefs(){
       const from = e.dataTransfer.getData("text/ref-index");
       if (from === "") return;
       e.preventDefault();
-      const [m] = state.refs.splice(Number(from),1); state.refs.splice(i,0,m); renderRefs();
+      const [m] = state.refs.splice(Number(from),1); state.refs.splice(i,0,m); renderRefs(); refreshHighlight();
     };
     g.appendChild(t);
   });
@@ -423,6 +435,46 @@ function insertToken(text){
   ta.value = before + pad + text + " " + after;
   const pos = (before + pad + text + " ").length;
   ta.focus(); ta.setSelectionRange(pos, pos); onPromptInput();
+}
+
+/* ===================== Prompt 參考標記 =====================
+   認得 @Image 1 / @Video 1 / @Img1 / reference image 1 等寫法 */
+const TOKEN_RE = /@(image|img|video|vid)\s?(\d+)|\breference (image|video) (\d+)/gi;
+function tokenInfo(match, a, n1, b, n2){
+  const kind = /^v/i.test(a || b) ? "video" : "image";
+  const n = Number(n1 || n2);
+  const list = kind === "image" ? (state.mode === "refs" ? state.refs : []) : activeVideos();
+  return { kind, n, ok: n >= 1 && n <= list.length };
+}
+function promptRefs(text){
+  const used = { image:new Set(), video:new Set() }, bad = [];
+  text.replace(TOKEN_RE, (...a) => { const t = tokenInfo(...a); (t.ok ? used[t.kind].add(t.n) : bad.push(a[0])); return a[0]; });
+  return { used, bad };
+}
+function highlightHtml(text, forSend){
+  let out = "", last = 0;
+  text.replace(TOKEN_RE, (...a) => {
+    const m = a[0], idx = a[a.length-2];
+    const t = tokenInfo(...a);
+    out += escapeHtml(text.slice(last, idx));
+    const shown = forSend ? `reference ${t.kind} ${t.n}` : m;
+    out += `<mark class="${t.ok ? "ok" : "bad"}">${escapeHtml(shown)}</mark>`;
+    last = idx + m.length; return m;
+  });
+  return out + escapeHtml(text.slice(last));
+}
+// 送出前把 @Image 1 轉成 MiniMax 文件用的「reference image 1」寫法
+function toApiPrompt(text){
+  return text.replace(TOKEN_RE, (...a) => { const t = tokenInfo(...a); return `reference ${t.kind} ${t.n}`; });
+}
+function refreshHighlight(){
+  const ta = $("#prompt"), hl = $("#promptHl");
+  if (!hl) return;
+  hl.innerHTML = highlightHtml(ta.value, false) + "\n ";
+  hl.scrollTop = ta.scrollTop;
+  const { used } = promptRefs(ta.value);
+  document.querySelectorAll("#refGrid .tile:not(.add)").forEach((t,i) => t.classList.toggle("linked", used.image.has(i+1)));
+  document.querySelectorAll("#vidGrid .tile:not(.add)").forEach((t,i) => t.classList.toggle("linked", used.video.has(i+1)));
 }
 
 /* ===================== Reference videos ===================== */
@@ -486,12 +538,12 @@ function renderVids(){
   }
   state.videos.forEach((v, i) => {
     const t = document.createElement("div");
-    t.className = "tile"; t.draggable = true; t.title = `${v.name}\n點擊插入 reference video ${i+1}`;
+    t.className = "tile"; t.draggable = true; t.title = `${v.name}\n點擊插入 @Video ${i+1}`;
     t.innerHTML = `<video src="${v.objUrl}#t=0.1" muted playsinline preload="metadata"></video><span class="num">V${i+1}</span><span class="dur">${v.dur}s</span><button class="x" title="移除">✕</button>`;
     const vid = $("video", t);
     t.onmouseenter = () => { vid.play().catch(()=>{}); };
     t.onmouseleave = () => { vid.pause(); vid.currentTime = 0.1; };
-    t.onclick = e => { if (e.target.closest(".x")) return; insertToken(`reference video ${i+1}`); };
+    t.onclick = e => { if (e.target.closest(".x")) return; insertToken(`@Video ${i+1}`); };
     $(".x", t).onclick = () => { URL.revokeObjectURL(v.objUrl); state.videos.splice(i,1); renderVids(); updatePrice(); };
     t.ondragstart = e => { e.dataTransfer.setData("text/vid-index", String(i)); };
     t.ondragover = e => { if ([...e.dataTransfer.types].includes("text/vid-index")){ e.preventDefault(); t.classList.add("drag"); } };
@@ -501,7 +553,7 @@ function renderVids(){
       const from = e.dataTransfer.getData("text/vid-index");
       if (from === "") return;
       e.preventDefault();
-      const [x] = state.videos.splice(Number(from),1); state.videos.splice(i,0,x); renderVids();
+      const [x] = state.videos.splice(Number(from),1); state.videos.splice(i,0,x); renderVids(); refreshHighlight();
     };
     g.appendChild(t);
   });
@@ -615,6 +667,8 @@ function onPromptInput(){
   updatePrice(); saveDraft();
 }
 $("#prompt").oninput = onPromptInput;
+$("#prompt").addEventListener("scroll", () => { $("#promptHl").scrollTop = $("#prompt").scrollTop; });
+new ResizeObserver(() => refreshHighlight()).observe($("#prompt"));
 
 function imageCount(){
   return state.mode === "refs" ? state.refs.length : (state.frames.first?1:0) + (state.frames.last?1:0);
@@ -639,6 +693,7 @@ function calcCost(){
   return { total: video + img + vin, video, img, vin, vidSec, vidRate, extra, perSec, dur };
 }
 function updatePrice(){
+  refreshHighlight();
   const c = calcCost();
   $("#price").textContent = `${fmtUSD(c.total)} · ${fmtTWD(c.total)}`;
   $("#breakdown").textContent =
@@ -745,7 +800,8 @@ function openConfirm(){
     s.videos.map((v,i) =>
     `<div class="c-img vid paid" title="參考影片按秒計費"><video src="${v.objUrl}#t=0.1" muted preload="metadata"></video><span>V${i+1}</span><em>${v.dur}s</em></div>`).join("");
 
-  $("#cPrompt").textContent = s.prompt;
+  $("#cPrompt").innerHTML = highlightHtml(s.prompt, true);
+  const pr = promptRefs(s.prompt);
 
   const warns = [];
   if (!imgs && !vids) warns.push(s.mode === "refs" ? "沒有放任何圖片或影片，會用純文字生成。" : "沒有放任何圖片，會用純文字生成。");
@@ -755,6 +811,11 @@ function openConfirm(){
     + (s.first ? s.first.length : 0) + (s.last ? s.last.length : 0)) / 1048576;
   s.tooBig = bodyMB > 63;
   if (s.tooBig) warns.push(`這次送出的資料約 ${bodyMB.toFixed(1)} MB，超過 64 MB 上限。請縮短或壓縮影片。`);
+  if (pr.bad.length) warns.push(`prompt 裡的 ${[...new Set(pr.bad)].join("、")} 找不到對應的素材，請檢查編號。`);
+  if (s.mode === "refs"){
+    const miss = [...s.refs.map((_,i) => pr.used.image.has(i+1) ? null : `@Image ${i+1}`), ...s.videos.map((_,i) => pr.used.video.has(i+1) ? null : `@Video ${i+1}`)].filter(Boolean);
+    if (miss.length && (pr.used.image.size || pr.used.video.size)) warns.push(`${miss.join("、")} 有上傳，但 prompt 裡沒有提到。`);
+  }
   if (c.extra) warns.push(`參考圖超過 ${m.freeImages} 張免費額度，多出的 ${c.extra} 張另外計費（橘框）。`);
   if (s.mode === "frames" && s.refs.length === 0 && state.refs.length) warns.push("目前在 Frames 分頁，References 裡的圖不會送出。");
   if (s.mode === "refs" && (state.frames.first || state.frames.last)) warns.push("目前在 References 分頁，Frames 裡的首尾幀不會送出。");
@@ -785,7 +846,7 @@ async function submit(){
   const btn = $("#btnGen"), p = PROVIDERS[s.m.provider];
   btn.disabled = true; btn.firstElementChild.textContent = "送出中…";
   try{
-    const body = p.buildBody(s.m, s);
+    const body = p.buildBody(s.m, { ...s, prompt: toApiPrompt(s.prompt) });
     const data = await api(`/${s.m.provider}/create`, { method:"POST", body: JSON.stringify(body) });
     const id = p.parseCreate(data);
     if (!id) throw new Error(apiErr(data) || "沒有拿到 task id：" + JSON.stringify(data).slice(0,200));
